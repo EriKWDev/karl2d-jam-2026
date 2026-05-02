@@ -11,7 +11,7 @@ textures: Textures
 sounds: Sounds
 
 init :: proc() {
-	k1.init(1280, 720, "Erik's Tower Defence", options = {window_mode = .Windowed_Resizable})
+	k1.init(1280, 720, "Erik's 'Laser Boom Bam'", options = {window_mode = .Windowed_Resizable})
 	// k1.init(1280, 720, "Erik's Tower Defence", options = {window_mode = .Borderless_Fullscreen})
 	load_all_global_assets()
 
@@ -31,6 +31,7 @@ round := 0
 round_initiated := false
 
 peak_damage: f32 = 0.0
+live_damage: f32 = 0.0
 
 prev_hurt_time: time.Time = time.now()
 
@@ -94,8 +95,6 @@ initiate_round :: proc() {
 		}
 	}
 }
-
-did_restart := false
 
 round_over :: proc() {
 	for &laser in level.lasers {
@@ -177,6 +176,8 @@ recent_explosions: [dynamic]time.Time
 extra := k1.Vec2{}
 extra_target := k1.Vec2{}
 
+MAX_ROUND := 4
+
 step :: proc() -> bool {
 	if !k1.update() {
 		return false
@@ -217,8 +218,17 @@ step :: proc() -> bool {
 	}
 	k1.set_camera(camera)
 
+
 	k1.clear(k1.Color{41, 55, 64, 255})
 
+	if round > MAX_ROUND || (round == 0 && round_started == false) {
+		k1.draw_text(
+			"Click anywhere to start!",
+			k1.get_screen_size() * 0.5 - k1.Vec2{100.0, 0.0},
+			48,
+			k1.WHITE,
+		)
+	}
 
 	// We use the current time to spin and move the texture.
 	t := k1.get_time()
@@ -245,13 +255,11 @@ step :: proc() -> bool {
 		10.0 * k1.get_frame_time(),
 	)
 
-	if k1.key_went_down(.R) {
-		did_restart = true
-
+	if round > MAX_ROUND &&
+	   (k1.mouse_button_went_down(.Left) | k1.mouse_button_went_down(.Right)) {
 		sound := k1.create_sound_from_audio_buffer(sounds.attack_0)
 		k1.set_sound_pitch(sound, rand.float32_range(0.3, 1.0))
 		k1.play_sound(sound)
-
 		round_over()
 		round = 0
 		start_round()
@@ -587,7 +595,12 @@ step :: proc() -> bool {
 		tot_health_after += enemy.health
 	}
 
+	live_damage = math.lerp(live_damage, 0.0, k1.get_frame_time())
 	health_diff := tot_health_first - tot_health_after
+
+	if health_diff > live_damage {
+		live_damage = health_diff
+	}
 
 	if health_diff > peak_damage {
 		peak_damage = health_diff
@@ -607,10 +620,7 @@ step :: proc() -> bool {
 	}
 
 	if removed_last_enemy {
-		if !did_restart {
-			k1.play_sound(k1.create_sound_from_audio_buffer(sounds.round_over_0))
-		}
-		did_restart = false
+		k1.play_sound(k1.create_sound_from_audio_buffer(sounds.round_over_0))
 		round_over()
 	}
 
@@ -671,7 +681,7 @@ step :: proc() -> bool {
 		k1.WHITE,
 	)
 	k1.draw_text(
-		"[ Click ] Shoot         [ Scroll ] Rotate        [ R ] Restart",
+		"[ Click ] Shoot         [ Scroll ] Rotate",
 		k1.rect_top_left(bottom_bar) + {0.0, -bottom_bar.h},
 		0.5 * bottom_bar.h,
 		k1.WHITE,
@@ -679,6 +689,12 @@ step :: proc() -> bool {
 	k1.draw_text(
 		fmt.tprint("Peak damage: ", peak_damage),
 		k1.rect_top_right(bottom_bar) - {300.0, 0.0},
+		bottom_bar.h,
+		k1.WHITE,
+	)
+	k1.draw_text(
+		fmt.tprint("Live damage: ", live_damage),
+		k1.rect_top_right(bottom_bar) - {300.0, bottom_bar.h + 10.0},
 		bottom_bar.h,
 		k1.WHITE,
 	)
