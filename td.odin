@@ -12,6 +12,7 @@ sounds: Sounds
 
 init :: proc() {
 	k1.init(1280, 720, "Erik's Tower Defence", options = {window_mode = .Windowed_Resizable})
+	// k1.init(1280, 720, "Erik's Tower Defence", options = {window_mode = .Borderless_Fullscreen})
 	load_all_global_assets()
 
 	k1.set_audio_stream_loop(sounds.music_0, true)
@@ -46,11 +47,14 @@ Entity :: struct {
 	initial_explosion: k1.Sound,
 	played_1:          bool,
 	laser:             k1.Sound,
+	is_enemy:          bool,
 }
 
 level_0: []k1.Vec2 = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}
 
 level: Level
+
+recent_explosions: [dynamic]time.Time
 
 step :: proc() -> bool {
 	if !k1.update() {
@@ -65,17 +69,38 @@ step :: proc() -> bool {
 	// k1.set_audio_stream_pan(music, snd_pan)
 	// k1.set_audio_stream_volume(music, snd_volume)
 
-	camera := k1.Camera {
-		zoom = k1.get_window_scale(),
+	extra := k1.Vec2{}
+	for i in 1 ..= len(recent_explosions) {
+		j := len(recent_explosions) - i
+		r := recent_explosions[j]
+
+		delta := time.diff(time.now(), r)
+
+		d := f32(time.duration_seconds(delta))
+		a := math.clamp(1.0 - math.pow(d / 0.5, 4.0), 0.0, 1.0)
+
+		random_dir := k1.Vec2{rand.float32_range(-1.0, 1.0), rand.float32_range(-1.0, 1.0)}
+		extra += a * 10.0 * random_dir * a
+
+		if d > 2.0 {
+			unordered_remove(&recent_explosions, j)
+		}
 	}
 
+	camera := k1.Camera {
+		zoom   = k1.get_window_scale(),
+		offset = extra,
+	}
 	k1.set_camera(camera)
 
 	k1.clear(k1.Color{41, 55, 64, 255})
 
 	// We use the current time to spin and move the texture.
 	t := k1.get_time()
-	pos_x := f32(math.sin(t) * 200)
+
+	pos_x := f32(math.cos(t) * 200)
+	pos_y := f32(math.sin(t) * 100)
+
 	rot := f32(t * 1.5)
 
 	scroll_speed := f32(0.1)
@@ -111,9 +136,10 @@ step :: proc() -> bool {
 		laser_thing.is_laser = true
 		laser_thing.rotation = placer_rotation
 
-		// k1.set_sound_pitch(sounds.laser_charge_up, rand.float32_range(0.9, 1.0))
 		// k1.set_sound_volume(sounds.laser_charge_up, 1.0)
 		charge := k1.create_sound_from_audio_buffer(sounds.laser_charge_up)
+		k1.set_sound_pitch(charge, rand.float32_range(0.8, 1.2))
+
 		k1.play_sound(charge)
 
 		append(&level.entities, laser_thing)
@@ -145,13 +171,15 @@ step :: proc() -> bool {
 					entity.played_0 = true
 					explode := k1.create_sound_from_audio_buffer(sounds.explode_0)
 					k1.set_sound_volume(explode, 0.8)
-					k1.set_sound_pitch(explode, rand.float32_range(0.9, 1.2))
+					k1.set_sound_pitch(explode, rand.float32_range(0.9, 1.3))
 					entity.initial_explosion = explode
 					k1.play_sound(explode)
 				}
 			}
 			if !entity.played_1 {
 				if lt >= 1.4 {
+					append(&recent_explosions, time.now())
+
 					entity.played_1 = true
 					laser := k1.create_sound_from_audio_buffer(sounds.laser_0)
 					k1.set_sound_pitch(laser, 0.4)
@@ -162,10 +190,10 @@ step :: proc() -> bool {
 			}
 
 			if entity.played_1 {
-				k1.set_sound_volume(
-					entity.laser,
-					math.clamp(math.pow(1.0 - (lt - 1.4), 3.0), 0.3, 1.0),
-				)
+				it0 := math.clamp(math.pow(1.0 - (lt - 1.4), 3.0), 0.3, 1.0)
+				it1 := math.clamp(1.0 - alpha_from_span(lt, 5.0, 7.8), 0.0, 1.0)
+				fmt.println("", it0, it1)
+				k1.set_sound_volume(entity.laser, math.min(it0, it1))
 			}
 
 			if lt >= 1.45 {
@@ -201,12 +229,6 @@ step :: proc() -> bool {
 			rotation = entity.rotation,
 		)
 
-		if entity.is_laser {
-			if lt > 7.5 {
-				k1.set_sound_volume(entity.laser, math.clamp(1.0 - (lt - 7.5) / 8.0, 0.0, 1.0))
-			}
-		}
-
 		if life > time.Second * 8 {
 			k1.stop_sound(entity.initial_explosion)
 			k1.stop_sound(entity.laser)
@@ -214,7 +236,9 @@ step :: proc() -> bool {
 		}
 	}
 
-	fmt.println("num entities: %", len(level.entities))
+	if len(level.entities) > 0 {
+		fmt.println("num entities: %", len(level.entities))
+	}
 
 	pointer := k1.get_mouse_position()
 	pointer_src := k1.get_texture_rect(textures.star_tiny)
@@ -230,15 +254,19 @@ step :: proc() -> bool {
 
 	enemy_texture := textures.meteor_small
 	tex_src := k1.get_texture_rect(enemy_texture)
-	tex_dest := k1.Rect{pos_x + 600, 450, tex_src.w, tex_src.h}
+
+	s := 1.0 + (0.5 * (1.0 + math.sin(5.0 * f32(k1.get_time()))))
+
+	tex_dest := k1.Rect{pos_x + 600, 450 + pos_y, tex_src.w * s, tex_src.h * s}
+
 	k1.draw_texture_fit(
 		enemy_texture,
 		tex_src,
 		tex_dest,
 		origin = {tex_dest.w / 2, tex_dest.h / 2},
 		rotation = rot,
+		tint = k1.RED,
 	)
-
 
 	// dt := k1.get_frame_time()
 	// msg1 := fmt.tprintf("Time since start: %.2f s", t)
@@ -304,9 +332,11 @@ load_all_global_sounds :: proc() {
 				"./assets/sounds/designed_riser_charge_up_increasing_intensity_variations_01_snd121107_s00.wav",
 			),
 		),
-		// music_0 = k1.load_audio_stream_from_bytes(
-		// 	#load("./assets/sounds/scifi_weapon_laser_beam_long_loop_snd72841_s00.ogg"),
-		// ),
+		win_0           = k1.load_audio_buffer_from_bytes(
+			#load(
+				"./assets/sounds/user_interface_alert_retro_win_notification_video_game_snd138216_s00.wav",
+			),
+		),
 	}
 }
 
@@ -465,6 +495,7 @@ Sounds :: struct {
 	laser_0:         k1.Audio_Buffer,
 	explode_0:       k1.Audio_Buffer,
 	laser_charge_up: k1.Audio_Buffer,
+	win_0:           k1.Audio_Buffer,
 }
 
 Textures :: struct {
@@ -525,6 +556,7 @@ shutdown_sounds :: proc() {
 	k1.destroy_audio_buffer(sounds.laser_0)
 	k1.destroy_audio_buffer(sounds.explode_0)
 	k1.destroy_audio_buffer(sounds.laser_charge_up)
+	k1.destroy_audio_buffer(sounds.win_0)
 }
 
 shutdown_textures :: proc() {
@@ -576,5 +608,9 @@ shutdown_textures :: proc() {
 	k1.destroy_texture(textures.station_A)
 	k1.destroy_texture(textures.station_B)
 	k1.destroy_texture(textures.station_C)
+}
+
+alpha_from_span :: proc(current_secs: f32, start_secs: f32, end_secs: f32) -> f32 {
+	return math.clamp((current_secs - start_secs) / (end_secs - start_secs), 0.0, 1.0)
 }
 
