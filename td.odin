@@ -17,10 +17,24 @@ init :: proc() {
 
 	k1.set_audio_stream_loop(sounds.music_0, true)
 	k1.play_audio_stream(sounds.music_0)
+
 }
+
 
 placer_rotation: f32 = 0.0
 placer_rotation_target: f32 = 0.0
+
+start_time: time.Time
+started := false
+
+round := 0
+played_for_round := false
+
+start :: proc() {
+	start_time = time.now()
+	started = true
+	played_for_round = false
+}
 
 rotation_to_direction :: proc(r: f32) -> k1.Vec2 {
 	a := r + math.PI / 2
@@ -32,7 +46,9 @@ placer_direction :: proc() -> k1.Vec2 {
 }
 
 Level :: struct {
-	entities: [dynamic]Entity,
+	lasers:           [dynamic]Entity,
+	enemies:          [dynamic]Entity,
+	pointer_thingies: [dynamic]Entity,
 }
 
 Entity :: struct {
@@ -65,6 +81,7 @@ step :: proc() -> bool {
 	k1.set_audio_stream_volume(music, 1.0)
 	k1.update_audio_stream(music)
 
+
 	// k1.set_audio_stream_pitch(music, snd_pitch)
 	// k1.set_audio_stream_pan(music, snd_pan)
 	// k1.set_audio_stream_volume(music, snd_volume)
@@ -95,6 +112,7 @@ step :: proc() -> bool {
 
 	k1.clear(k1.Color{41, 55, 64, 255})
 
+
 	// We use the current time to spin and move the texture.
 	t := k1.get_time()
 
@@ -113,132 +131,157 @@ step :: proc() -> bool {
 	if d < 0.0 {
 		scroll_delta -= scroll_speed
 	}
-
 	placer_rotation_target += scroll_delta
-
 	placer_rotation = math.lerp(
 		placer_rotation,
 		placer_rotation_target,
 		10.0 * k1.get_frame_time(),
 	)
 
-	if k1.mouse_button_went_down(.Left) {
-		click := k1.create_sound_from_audio_buffer(sounds.click_0)
-		k1.set_sound_pitch(click, rand.float32_range(0.5, 1.8))
-		k1.set_sound_volume(click, rand.float32_range(0.4, 0.6))
-		k1.play_sound(click)
+	if !started {
+		if k1.mouse_button_went_down(.Left) | k1.mouse_button_went_down(.Right) {
+			start()
+		}
+	} else {
+		if k1.mouse_button_went_down(.Left) {
+			click := k1.create_sound_from_audio_buffer(sounds.click_0)
+			k1.set_sound_pitch(click, rand.float32_range(0.5, 1.8))
+			k1.set_sound_volume(click, rand.float32_range(0.4, 0.6))
+			k1.play_sound(click)
 
-		laser_thing := Entity{}
-		laser_thing.position = k1.get_mouse_position()
-		laser_thing.spawn_time = time.now()
-		// laser_thing.sprite = textures.ship_A
-		laser_thing.sprite = textures.ship_H
-		laser_thing.is_laser = true
-		laser_thing.rotation = placer_rotation
+			laser_thing := Entity{}
+			laser_thing.position = k1.get_mouse_position()
+			laser_thing.spawn_time = time.now()
+			// laser_thing.sprite = textures.ship_A
+			laser_thing.sprite = textures.ship_H
+			laser_thing.is_laser = true
+			laser_thing.rotation = placer_rotation
 
-		// k1.set_sound_volume(sounds.laser_charge_up, 1.0)
-		charge := k1.create_sound_from_audio_buffer(sounds.laser_charge_up)
-		k1.set_sound_pitch(charge, rand.float32_range(0.8, 1.2))
+			// k1.set_sound_volume(sounds.laser_charge_up, 1.0)
+			charge := k1.create_sound_from_audio_buffer(sounds.laser_charge_up)
+			k1.set_sound_pitch(charge, rand.float32_range(0.8, 1.2))
 
-		k1.play_sound(charge)
+			k1.play_sound(charge)
 
-		append(&level.entities, laser_thing)
+			append(&level.lasers, laser_thing)
 
-		pointer_thing := Entity{}
-		pointer_thing.position = k1.get_mouse_position()
-		pointer_thing.is_pointer_thing = true
-		pointer_thing.spawn_time = time.now()
-		append(&level.entities, pointer_thing)
+			pointer_thing := Entity{}
+			pointer_thing.position = k1.get_mouse_position()
+			pointer_thing.is_pointer_thing = true
+			pointer_thing.spawn_time = time.now()
+			append(&level.pointer_thingies, pointer_thing)
+		}
 	}
 
-	m := len(level.entities)
-	for i in 1 ..= m {
-		j := m - i
-		entity := &level.entities[j]
-		life := time.diff(entity.spawn_time, time.now())
-		lt := f32(time.duration_seconds(life))
-		s := f32(1.0)
-
-		if entity.is_pointer_thing {
-			s = math.clamp(lt / 0.2, 0.0, 1.0)
-			k1.draw_circle_outline(entity.position, s * 40.0, (1.0 - s) * 3.0, k1.WHITE, 32)
-			continue
-		}
-
-		if entity.is_laser {
-			if !entity.played_0 {
-				if lt >= 1.0 {
-					entity.played_0 = true
-					explode := k1.create_sound_from_audio_buffer(sounds.explode_0)
-					k1.set_sound_volume(explode, 0.8)
-					k1.set_sound_pitch(explode, rand.float32_range(0.9, 1.3))
-					entity.initial_explosion = explode
-					k1.play_sound(explode)
+	if started {
+		if !played_for_round {
+			if round == 0 {
+				dur := time.diff(start_time, time.now())
+				if time.duration_seconds(dur) > 0.5 {
+					r1 := k1.create_sound_from_audio_buffer(sounds.round_1)
+					k1.play_sound(r1)
+					played_for_round = true
 				}
 			}
-			if !entity.played_1 {
-				if lt >= 1.4 {
-					append(&recent_explosions, time.now())
+		}
+	}
 
-					entity.played_1 = true
-					laser := k1.create_sound_from_audio_buffer(sounds.laser_0)
-					k1.set_sound_pitch(laser, 0.4)
-					k1.set_sound_loop(laser, true)
-					k1.play_sound(laser)
-					entity.laser = laser
+	entity_containers: []^[dynamic]Entity = {
+		&level.pointer_thingies,
+		&level.lasers,
+		&level.enemies,
+	}
+
+	for entities in entity_containers {
+		m := len(entities)
+		for i in 1 ..= m {
+			j := m - i
+			entity := &entities[j]
+			life := time.diff(entity.spawn_time, time.now())
+			lt := f32(time.duration_seconds(life))
+			s := f32(1.0)
+
+			if entity.is_pointer_thing {
+				s = math.clamp(lt / 0.2, 0.0, 1.0)
+				k1.draw_circle_outline(entity.position, s * 40.0, (1.0 - s) * 3.0, k1.WHITE, 32)
+			}
+
+			if entity.is_laser {
+				if !entity.played_0 {
+					if lt >= 1.0 {
+						entity.played_0 = true
+						explode := k1.create_sound_from_audio_buffer(sounds.explode_0)
+						k1.set_sound_volume(explode, 0.8)
+						k1.set_sound_pitch(explode, rand.float32_range(0.9, 1.3))
+						entity.initial_explosion = explode
+						k1.play_sound(explode)
+					}
 				}
+				if !entity.played_1 {
+					if lt >= 1.4 {
+						append(&recent_explosions, time.now())
+
+						entity.played_1 = true
+						laser := k1.create_sound_from_audio_buffer(sounds.laser_0)
+						k1.set_sound_pitch(laser, rand.float32_range(0.35, 0.5))
+						k1.set_sound_loop(laser, true)
+						k1.play_sound(laser)
+						entity.laser = laser
+					}
+				}
+
+				if entity.played_1 {
+					it0 := math.clamp(math.pow(1.0 - (lt - 1.4), 3.0), 0.3, 1.0)
+					it1 := math.clamp(1.0 - alpha_from_span(lt, 5.0, 7.8), 0.0, 1.0)
+					fmt.println("", it0, it1)
+					k1.set_sound_volume(entity.laser, math.min(it0, it1))
+				}
+
+				if lt >= 1.45 {
+					t := math.clamp((lt - 1.45) / 1.455, 0.0, 1.0)
+					w := 4.0 + math.sin(lt * 10.0) * 2.5
+
+					// w = w * math.clamp((lt - 2.8) / 0.5, 1.0, 0.2)
+
+					length := t * 6000.0
+
+					a := entity.position
+					b := a + rotation_to_direction(entity.rotation) * length
+
+					k1.draw_line(a, b, w, k1.WHITE)
+				}
+				s = math.lerp(f32(0.3), 1.0, math.pow(math.clamp((lt - 0.3) / 1.2, 0.0, 1.0), 7.0))
+				s = math.max(s, math.clamp(0.0, 0.5, lt / 2.2))
 			}
 
-			if entity.played_1 {
-				it0 := math.clamp(math.pow(1.0 - (lt - 1.4), 3.0), 0.3, 1.0)
-				it1 := math.clamp(1.0 - alpha_from_span(lt, 5.0, 7.8), 0.0, 1.0)
-				fmt.println("", it0, it1)
-				k1.set_sound_volume(entity.laser, math.min(it0, it1))
+
+			entity_src := k1.get_texture_rect(entity.sprite)
+			entity_dest := k1.Rect {
+				entity.position.x,
+				entity.position.y,
+				s * (entity_src.w / 2),
+				s * (entity_src.h / 2),
 			}
+			k1.draw_texture_fit(
+				entity.sprite,
+				entity_src,
+				entity_dest,
+				origin = {entity_dest.w / 2, entity_dest.h / 2},
+				rotation = entity.rotation,
+			)
 
-			if lt >= 1.45 {
-				t := math.clamp((lt - 1.45) / 1.455, 0.0, 1.0)
-				w := 4.0 + math.sin(lt * 10.0) * 2.5
-
-				// w = w * math.clamp((lt - 2.8) / 0.5, 1.0, 0.2)
-
-				length := t * 6000.0
-
-				a := entity.position
-				b := a + rotation_to_direction(entity.rotation) * length
-
-				k1.draw_line(a, b, w, k1.WHITE)
+			if life > time.Second * 8 {
+				k1.stop_sound(entity.initial_explosion)
+				k1.stop_sound(entity.laser)
+				unordered_remove(entities, j)
 			}
-			s = math.lerp(f32(0.3), 1.0, math.pow(math.clamp((lt - 0.3) / 1.2, 0.0, 1.0), 7.0))
-			s = math.max(s, math.clamp(0.0, 0.5, lt / 2.2))
 		}
 
-
-		entity_src := k1.get_texture_rect(entity.sprite)
-		entity_dest := k1.Rect {
-			entity.position.x,
-			entity.position.y,
-			s * (entity_src.w / 2),
-			s * (entity_src.h / 2),
-		}
-		k1.draw_texture_fit(
-			entity.sprite,
-			entity_src,
-			entity_dest,
-			origin = {entity_dest.w / 2, entity_dest.h / 2},
-			rotation = entity.rotation,
-		)
-
-		if life > time.Second * 8 {
-			k1.stop_sound(entity.initial_explosion)
-			k1.stop_sound(entity.laser)
-			unordered_remove(&level.entities, j)
+		if len(entities) > 0 {
+			fmt.println("num entities: %", len(entities))
 		}
 	}
 
-	if len(level.entities) > 0 {
-		fmt.println("num entities: %", len(level.entities))
-	}
 
 	pointer := k1.get_mouse_position()
 	pointer_src := k1.get_texture_rect(textures.star_tiny)
@@ -250,7 +293,10 @@ step :: proc() -> bool {
 		origin = {pointer_dest.w / 2, pointer_dest.h / 2},
 		rotation = placer_rotation,
 	)
-	k1.draw_line(pointer, pointer + 100.0 * placer_direction(), 2.0, k1.WHITE)
+
+	if started {
+		k1.draw_line(pointer, pointer + 100.0 * placer_direction(), 2.0, k1.WHITE)
+	}
 
 	enemy_texture := textures.meteor_small
 	tex_src := k1.get_texture_rect(enemy_texture)
@@ -335,6 +381,26 @@ load_all_global_sounds :: proc() {
 		win_0           = k1.load_audio_buffer_from_bytes(
 			#load(
 				"./assets/sounds/user_interface_alert_retro_win_notification_video_game_snd138216_s00.wav",
+			),
+		),
+		round_1         = k1.load_audio_buffer_from_bytes(
+			#load(
+				"./assets/sounds/voices_female_video_game_announcer_fps_round_1_fight_american_designed_snd149267_s00.wav",
+			),
+		),
+		round_2         = k1.load_audio_buffer_from_bytes(
+			#load(
+				"./assets/sounds/voices_female_video_game_announcer_fps_round_1_fight_american_designed_snd149267_s01.wav",
+			),
+		),
+		round_3         = k1.load_audio_buffer_from_bytes(
+			#load(
+				"./assets/sounds/voices_female_video_game_announcer_fps_round_1_fight_american_designed_snd149267_s02.wav",
+			),
+		),
+		victory_0       = k1.load_audio_buffer_from_bytes(
+			#load(
+				"./assets/sounds/voices_female_video_game_announcer_fps_victory_american_designed_snd149264_s00.wav",
 			),
 		),
 	}
@@ -496,6 +562,10 @@ Sounds :: struct {
 	explode_0:       k1.Audio_Buffer,
 	laser_charge_up: k1.Audio_Buffer,
 	win_0:           k1.Audio_Buffer,
+	round_1:         k1.Audio_Buffer,
+	round_2:         k1.Audio_Buffer,
+	round_3:         k1.Audio_Buffer,
+	victory_0:       k1.Audio_Buffer,
 }
 
 Textures :: struct {
