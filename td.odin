@@ -57,7 +57,7 @@ initiate_round :: proc() {
 	enemy.is_enemy = true
 	enemy.has_health = true
 	enemy.health = 100.0
-	enemy.position = k1.get_screen_size() * k1.get_window_scale() * 0.4
+	enemy.position = k1.get_screen_size() * 0.4
 	enemy.sprite = textures.enemy_C
 	enemy.enemy_movement = .FlyAround
 
@@ -133,30 +133,35 @@ Level :: struct {
 	rockets:          [dynamic]Entity,
 }
 
+
+EntityFlags :: bit_field u16 {
+	inited:           bool | 1,
+	dead:             bool | 1,
+	is_pointer_thing: bool | 1,
+	is_laser:         bool | 1,
+	is_enemy:         bool | 1,
+	is_rocket:        bool | 1,
+	has_health:       bool | 1,
+	played_explosion: bool | 1,
+	played_laser:     bool | 1,
+	can_be_hurt:      bool | 1,
+}
+
 Entity :: struct {
+	using flags:       EntityFlags,
 	position:          k1.Vec2,
 	seed:              f32,
 	spawn_position:    k1.Vec2,
-	inited:            bool,
 	prev_position:     k1.Vec2,
 	rotation:          f32,
-	is_pointer_thing:  bool,
-	is_laser:          bool,
 	sprite:            k1.Texture,
 	spawn_time:        time.Time,
-	played_explosion:  bool,
 	initial_explosion: k1.Sound,
-	played_laser:      bool,
 	laser:             k1.Sound,
-	is_enemy:          bool,
-	is_rocket:         bool,
 	lifetime:          time.Duration,
 	health:            f32,
 	hurt_time:         time.Time,
-	has_health:        bool,
 	enemy_movement:    Enemy_Movement,
-	can_be_hurt:       bool,
-	dead:              bool,
 	death_time:        time.Time,
 	extra_scale:       f32, // s = s * (1.0 + extra_scale)
 }
@@ -223,7 +228,7 @@ step :: proc() -> bool {
 
 	if round > MAX_ROUND || (round == 0 && round_started == false) {
 		k1.draw_text(
-			"Click anywhere to start!",
+			"Click or space to start!",
 			k1.get_screen_size() * 0.5 - k1.Vec2{100.0, 0.0},
 			48,
 			k1.WHITE,
@@ -242,6 +247,14 @@ step :: proc() -> bool {
 	scroll_delta := f32(0.0)
 
 	d := k1.get_mouse_wheel_delta()
+
+	if k1.key_is_held(.Down) || k1.key_is_held(.S) || k1.key_is_held(.A) || k1.key_is_held(.Left) {
+		d -= 1.0
+	}
+	if k1.key_is_held(.Up) || k1.key_is_held(.W) || k1.key_is_held(.D) || k1.key_is_held(.Right) {
+		d += 1.0
+	}
+
 	if d > 0.0 {
 		scroll_delta += scroll_speed
 	}
@@ -255,8 +268,11 @@ step :: proc() -> bool {
 		10.0 * k1.get_frame_time(),
 	)
 
-	if round > MAX_ROUND &&
-	   (k1.mouse_button_went_down(.Left) | k1.mouse_button_went_down(.Right)) {
+	action_went_down := k1.mouse_button_went_down(.Left) || k1.mouse_button_went_down(.Right)
+	action_went_down |= k1.key_went_down(.Space)
+	action_went_down |= k1.key_went_down(.Enter)
+
+	if round > MAX_ROUND && action_went_down {
 		sound := k1.create_sound_from_audio_buffer(sounds.attack_0)
 		k1.set_sound_pitch(sound, rand.float32_range(0.3, 1.0))
 		k1.play_sound(sound)
@@ -266,11 +282,11 @@ step :: proc() -> bool {
 	}
 
 	if !round_started {
-		if k1.mouse_button_went_down(.Left) | k1.mouse_button_went_down(.Right) {
+		if action_went_down {
 			start_round()
 		}
 	} else if round_initiated {
-		if k1.mouse_button_went_down(.Left) {
+		if action_went_down {
 			click := k1.create_sound_from_audio_buffer(sounds.click_0)
 			k1.set_sound_pitch(click, rand.float32_range(0.5, 1.8))
 			k1.set_sound_volume(click, rand.float32_range(0.2, 0.3))
@@ -301,7 +317,6 @@ step :: proc() -> bool {
 			append(&level.pointer_thingies, pointer_thing)
 		}
 	}
-
 
 	dur_since_round_started := time.diff(round_start_time, time.now())
 	seconds_since_round_started := f32(time.duration_seconds(dur_since_round_started))
